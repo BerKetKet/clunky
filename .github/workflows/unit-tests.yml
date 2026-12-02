@@ -1,0 +1,27 @@
+name: Unit Tests
+
+on:
+  push:
+    branches: [master, "round-*"]
+  pull_request:
+    branches: [master]
+
+jobs:
+  java-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android platform jar
+        run: sdkmanager "platforms;android-35"
+      - name: Run Azath Java unit tests
+        run: ./scripts/run_unit_tests.sh
+      - name: Verify deterministic EPUB fixtures
+        run: |
+          python3 tests/fixtures/make_fixtures.py --out-dir /tmp/ci_fix_a > /tmp/ci_fix_a.sha
+          python3 tests/fixtures/make_fixtures.py --out-dir /tmp/ci_fix_b > /tmp/ci_fix_b.sha
+          diff -u /tmp/ci_fix_a.sha /tmp/ci_fix_b.sha

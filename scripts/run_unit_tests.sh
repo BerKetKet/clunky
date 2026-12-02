@@ -3,7 +3,20 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MOD_SRC="${ROOT_DIR}/07_APK_EPUB_INGESTION_MOD/mod_src"
-ANDROID_JAR="/opt/android-sdk/platforms/android-36/android.jar"
+if [[ -z "${ANDROID_JAR:-}" ]]; then
+    for sdk_root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "/opt/android-sdk"; do
+        [[ -n "${sdk_root}" && -d "${sdk_root}/platforms" ]] || continue
+        candidate="$(find "${sdk_root}/platforms" -maxdepth 2 -name android.jar | sort -V | tail -n 1)"
+        if [[ -n "${candidate}" && -f "${candidate}" ]]; then
+            ANDROID_JAR="${candidate}"
+            break
+        fi
+    done
+fi
+if [[ -z "${ANDROID_JAR:-}" || ! -f "${ANDROID_JAR}" ]]; then
+    echo "ERROR: android.jar not found (checked ANDROID_JAR, ANDROID_HOME, ANDROID_SDK_ROOT, /opt/android-sdk)" >&2
+    exit 1
+fi
 OUT_DIR="/tmp/azath_unit_tests"
 
 rm -rf "${OUT_DIR}"

@@ -5,6 +5,11 @@ export PATH="/opt/android-sdk/build-tools/36.0.0:${PATH}"
 MOD_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK_DIR="/tmp/kindle_clone_build"
 NEW_PKG="com.azath.reader"
+QA_MODE=0
+if [[ "${1:-}" == "--qa" ]]; then
+    QA_MODE=1
+    echo "[mode] QA debuggable build enabled (staging to qa/azath_qa/)"
+fi
 
 echo "[0/5] Compiling mod DEX (classes9.dex)..."
 bash "${MOD_ROOT}/tools/compile_mod_dex.sh" "${MOD_ROOT}/dex/classes9.dex"
@@ -75,7 +80,21 @@ for dens in ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]:
     im_r.save(os.path.join(dst_dens_dir, "ic_launcher_round.webp"), "WEBP")
 '
 
-echo "[2/5] Building APK with apktool..."
+echo "[2/5] Setting manifest debuggable flag (QA_MODE=${QA_MODE}) & building APK with apktool..."
+QA_MODE="${QA_MODE}" python3 - "${WORK_DIR}/base_dec/AndroidManifest.xml" <<'PY'
+import os, re, sys
+manifest_path = sys.argv[1]
+qa = os.environ.get("QA_MODE", "0") == "1"
+with open(manifest_path, "r", encoding="utf-8") as f:
+    xml = f.read()
+target_val = "true" if qa else "false"
+if 'android:debuggable="' in xml:
+    xml = re.sub(r'android:debuggable="(?:true|false)"', f'android:debuggable="{target_val}"', xml, count=1)
+elif qa:
+    xml = xml.replace("<application ", '<application android:debuggable="true" ', 1)
+with open(manifest_path, "w", encoding="utf-8") as f:
+    f.write(xml)
+PY
 apktool b "${WORK_DIR}/base_dec" -o "${WORK_DIR}/base_cloned_raw.apk"
 
 echo "[3/5] Aligning and signing..."
@@ -97,11 +116,20 @@ else
     echo "Device not currently attached via adb; skipping install for now."
 fi
 
-echo "[5/5] Staging Azath v19.0 KFX release..."
-mkdir -p "${MOD_ROOT}/release/azath_v19.0_kfx"
-cp -a "${WORK_DIR}/signed_splits/base.apk" "${MOD_ROOT}/release/azath_v19.0_kfx/base.apk"
-if [[ -f "${WORK_DIR}/signed_splits/base.apk.idsig" ]]; then
-    cp -a "${WORK_DIR}/signed_splits/base.apk.idsig" "${MOD_ROOT}/release/azath_v19.0_kfx/base.apk.idsig"
+if [[ "${QA_MODE}" -eq 1 ]]; then
+    echo "[5/5] Staging Azath QA debuggable build (qa/azath_qa)..."
+    mkdir -p "${MOD_ROOT}/qa/azath_qa"
+    cp -a "${WORK_DIR}/signed_splits/base.apk" "${MOD_ROOT}/qa/azath_qa/base.apk"
+    if [[ -f "${WORK_DIR}/signed_splits/base.apk.idsig" ]]; then
+        cp -a "${WORK_DIR}/signed_splits/base.apk.idsig" "${MOD_ROOT}/qa/azath_qa/base.apk.idsig"
+    fi
+    echo "Fast QA rebuild & deploy successful!"
+else
+    echo "[5/5] Staging Azath v19.0 KFX release..."
+    mkdir -p "${MOD_ROOT}/release/azath_v19.0_kfx"
+    cp -a "${WORK_DIR}/signed_splits/base.apk" "${MOD_ROOT}/release/azath_v19.0_kfx/base.apk"
+    if [[ -f "${WORK_DIR}/signed_splits/base.apk.idsig" ]]; then
+        cp -a "${WORK_DIR}/signed_splits/base.apk.idsig" "${MOD_ROOT}/release/azath_v19.0_kfx/base.apk.idsig"
+    fi
+    echo "Fast rebuild, deploy, and Azath v19.0 KFX staging successful!"
 fi
-
-echo "Fast rebuild, deploy, and Azath v19.0 KFX staging successful!"

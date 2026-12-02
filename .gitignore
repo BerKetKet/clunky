@@ -2,6 +2,7 @@
 *.apk
 *.idsig
 07_APK_EPUB_INGESTION_MOD/release/
+07_APK_EPUB_INGESTION_MOD/qa/
 kfx_converter/
 kfxgen/
 __pycache__/

@@ -187,14 +187,165 @@ public final class AzathLibrarySync {
      */
     public static void reconcileOnLaunchAsync(final Context ctx) {
         if (ctx == null || !sLaunchReconciled.compareAndSet(false, true)) return;
-        startThreadSnapshotDiagIfEnabled(ctx.getApplicationContext());
+        final Context appCtx = ctx.getApplicationContext();
+        checkRecentNativeCrashOnLaunch(appCtx);
+        startThreadSnapshotDiagIfEnabled(appCtx);
         new Thread(new Runnable() {
             @Override public void run() {
-                Context appCtx = ctx.getApplicationContext();
                 reconcileLibrary(appCtx);
                 MetadataEnricher.scheduleLaunchSweepAsync(appCtx);
             }
         }, "azath-launch-reconcile").start();
+    }
+
+    public static final String PREFS_CRASH_RESUME = "folio_ui_prefs";
+    public static final String KEY_LAST_OPEN_KEY = "last_opened_book_key";
+    public static final String KEY_LAST_OPEN_TITLE = "last_opened_book_title";
+    public static final String KEY_LAST_OPEN_KFX = "last_opened_kfx_path";
+    public static final String KEY_LAST_OPEN_AT = "last_opened_at_ms";
+    public static final String KEY_CRASH_RESUME_PENDING_TS = "pending_crash_resume_ts";
+    public static final String KEY_CRASH_RESUME_CLEARED_TS = "cleared_crash_resume_ts";
+    public static final long RECENT_CRASH_WINDOW_MS = 300_000L;
+    public static final int REASON_CRASH_NATIVE_CODE = 5;
+    private static volatile boolean sCrashCheckDone = false;
+
+    public static final class CrashResumeInfo {
+        public final String bookKey;
+        public final String title;
+        public final String kfxPath;
+        public final long crashTimestampMs;
+
+        public CrashResumeInfo(String bookKey, String title, String kfxPath, long crashTimestampMs) {
+            this.bookKey = bookKey != null ? bookKey : "";
+            this.title = title != null ? title : "";
+            this.kfxPath = kfxPath != null ? kfxPath : "";
+            this.crashTimestampMs = crashTimestampMs;
+        }
+    }
+
+    public static boolean isQualifyingNativeCrash(
+            int exitReason,
+            long exitTimestampMs,
+            long nowMs,
+            long clearedCrashTs,
+            String kfxPath,
+            String title) {
+        if (exitReason != REASON_CRASH_NATIVE_CODE) return false;
+        if (exitTimestampMs <= 0L || exitTimestampMs <= clearedCrashTs) return false;
+        long ageMs = nowMs - exitTimestampMs;
+        if (ageMs < 0L || ageMs > RECENT_CRASH_WINDOW_MS) return false;
+        if (kfxPath == null || kfxPath.trim().isEmpty()) return false;
+        return title != null && !title.trim().isEmpty();
+    }
+
+    public static void recordLastOpenedBook(Context ctx, String bookKey, String title, String kfxPath) {
+        if (ctx == null || kfxPath == null || kfxPath.trim().isEmpty()) return;
+        String resolvedTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : new File(kfxPath).getName();
+        String resolvedKey = (bookKey != null && !bookKey.trim().isEmpty())
+                ? bookKey.trim()
+                : FolioMetadataDb.extractBookKeyFromFilename(new File(kfxPath).getName());
+        try {
+            ctx.getSharedPreferences(PREFS_CRASH_RESUME, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_LAST_OPEN_KEY, resolvedKey)
+                    .putString(KEY_LAST_OPEN_TITLE, resolvedTitle)
+                    .putString(KEY_LAST_OPEN_KFX, kfxPath)
+                    .putLong(KEY_LAST_OPEN_AT, System.currentTimeMillis())
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void recordLastOpenedBookFromFile(Context ctx, File kfxFile) {
+        if (ctx == null || kfxFile == null) return;
+        String name = kfxFile.getName();
+        String bookKey = FolioMetadataDb.extractBookKeyFromFilename(name);
+        String title = "";
+        try {
+            FolioMetadataDb db = new FolioMetadataDb(ctx);
+            try {
+                FolioMetadataDb.BookRecord rec = db.findExisting(bookKey, null);
+                if (rec != null && rec.title != null && !rec.title.trim().isEmpty()) {
+                    title = rec.title.trim();
+                }
+            } finally {
+                db.close();
+            }
+        } catch (Throwable ignored) {}
+        if (title.isEmpty()) {
+            title = name.replaceFirst("(?i)_FOLIO_[0-9A-Fa-f]+\\.kfx$", "")
+                    .replaceFirst("(?i)\\.kfx$", "")
+                    .replace('_', ' ')
+                    .trim();
+            if (title.isEmpty()) title = name;
+        }
+        recordLastOpenedBook(ctx, bookKey, title, kfxFile.getAbsolutePath());
+    }
+
+    public static void checkRecentNativeCrashOnLaunch(Context ctx) {
+        if (ctx == null) return;
+        sCrashCheckDone = true;
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        try {
+            android.content.SharedPreferences sp = ctx.getSharedPreferences(PREFS_CRASH_RESUME, Context.MODE_PRIVATE);
+            String kfxPath = sp.getString(KEY_LAST_OPEN_KFX, "");
+            String title = sp.getString(KEY_LAST_OPEN_TITLE, "");
+            long clearedTs = sp.getLong(KEY_CRASH_RESUME_CLEARED_TS, 0L);
+            if (kfxPath.isEmpty() || title.isEmpty() || !new File(kfxPath).isFile()) return;
+
+            android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            java.util.List<android.app.ApplicationExitInfo> exits =
+                    am.getHistoricalProcessExitReasons(ctx.getPackageName(), 0, 5);
+            if (exits == null || exits.isEmpty()) return;
+
+            long nowMs = System.currentTimeMillis();
+            for (android.app.ApplicationExitInfo info : exits) {
+                if (info == null) continue;
+                long ts = info.getTimestamp();
+                if (isQualifyingNativeCrash(info.getReason(), ts, nowMs, clearedTs, kfxPath, title)) {
+                    sp.edit().putLong(KEY_CRASH_RESUME_PENDING_TS, ts).apply();
+                    Log.i(TAG, "Detected recent native crash (ts=" + ts + "); offering Resume for \"" + title + "\"");
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "checkRecentNativeCrashOnLaunch failed: " + t.getMessage());
+        }
+    }
+
+    public static CrashResumeInfo getPendingCrashResume(Context ctx) {
+        if (ctx == null) return null;
+        if (!sCrashCheckDone) {
+            checkRecentNativeCrashOnLaunch(ctx.getApplicationContext());
+        }
+        try {
+            android.content.SharedPreferences sp = ctx.getSharedPreferences(PREFS_CRASH_RESUME, Context.MODE_PRIVATE);
+            long pendingTs = sp.getLong(KEY_CRASH_RESUME_PENDING_TS, 0L);
+            long clearedTs = sp.getLong(KEY_CRASH_RESUME_CLEARED_TS, 0L);
+            String kfxPath = sp.getString(KEY_LAST_OPEN_KFX, "");
+            String title = sp.getString(KEY_LAST_OPEN_TITLE, "");
+            String key = sp.getString(KEY_LAST_OPEN_KEY, "");
+            long nowMs = System.currentTimeMillis();
+            if (!isQualifyingNativeCrash(REASON_CRASH_NATIVE_CODE, pendingTs, nowMs, clearedTs, kfxPath, title)) {
+                return null;
+            }
+            if (!new File(kfxPath).isFile()) return null;
+            return new CrashResumeInfo(key, title, kfxPath, pendingTs);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static void clearPendingCrashResume(Context ctx) {
+        if (ctx == null) return;
+        try {
+            android.content.SharedPreferences sp = ctx.getSharedPreferences(PREFS_CRASH_RESUME, Context.MODE_PRIVATE);
+            long pendingTs = sp.getLong(KEY_CRASH_RESUME_PENDING_TS, 0L);
+            long clearedTs = sp.getLong(KEY_CRASH_RESUME_CLEARED_TS, 0L);
+            sp.edit()
+                    .putLong(KEY_CRASH_RESUME_CLEARED_TS, Math.max(clearedTs, pendingTs))
+                    .putLong(KEY_CRASH_RESUME_PENDING_TS, 0L)
+                    .apply();
+        } catch (Throwable ignored) {}
     }
 
     private static volatile boolean sThreadDiagStarted = false;
