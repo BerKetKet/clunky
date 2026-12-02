@@ -31,8 +31,8 @@ status_table:
     status: PASS
     verification: independently verified from clean clone 56641dd
   - task: "Task 10 (r170/t10): Open PR into master & closeout zip"
-    status: PENDING
-    verification: self-verified
+    status: PASS
+    verification: self-verified (PR #1 opened at https://github.com/BerKetKet/clunky/pull/1)
 ---
 
 # Round 170 Verification Report — Evidence Quality, Resilience & Workflow
@@ -75,3 +75,6 @@ All mandatory device, package, native-library, and cover-architecture invariants
 ### Task 7 (`r170/t7:`, `246aa3a`) & Task 8 (`r170/t8:`, `56641dd`) — CI & Docs
 - Added [.github/workflows/unit-tests.yml](../.github/workflows/unit-tests.yml) and generalized `android.jar` lookup in [scripts/run_unit_tests.sh](../scripts/run_unit_tests.sh) (`237/237` passed — **independently verified from clean clone `56641dd`**).
 - Created [AGENTS.md](../AGENTS.md) (`28` lines), [CHANGELOG.md](../CHANGELOG.md), and [docs/INVARIANTS.md](../docs/INVARIANTS.md), and moved `NOTES.md` to [docs/NOTES_ARCHIVE.md](../docs/NOTES_ARCHIVE.md) — **self-verified**.
+
+### Task 10 (`r170/t10:`) — Pull Request & Closeout Package
+- Opened unmerged PR `#1` into `master`: https://github.com/BerKetKet/clunky/pull/1 — **self-verified**.
