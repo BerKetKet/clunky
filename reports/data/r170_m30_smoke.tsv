@@ -1,0 +1,6 @@
+run_idx	elapsed_s	cold_launch	theme_hotswap	open_book_return	import_epub	read_60s	native_crash	overall	notes
+1	104	PASS	PASS	PASS	PASS	PASS	0	PASS	ok
+2	104	PASS	PASS	PASS	PASS	PASS	0	PASS	ok
+3	103	PASS	PASS	PASS	PASS	PASS	0	PASS	ok
+4	74	PASS	PASS	PASS	FAIL	FAIL	0	FAIL	import_dialog_button_not_found
+5	104	PASS	PASS	PASS	PASS	PASS	0	PASS	ok
