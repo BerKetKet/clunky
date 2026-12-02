@@ -89,6 +89,7 @@ public final class AzathUnitTests {
         testRound169Task6PersonalNameAndGeographicSubjects();
         testRound169Task7DebugSwitchMigration();
         testRound170Task1DiacriticsAndNonLatin();
+        testRound170Task3CrashResilience();
 
         System.out.println("AzathUnitTests: passed=" + passed + " failed=" + failed + " total=" + (passed + failed));
         if (failed > 0) {
@@ -1194,5 +1195,31 @@ public final class AzathUnitTests {
                 !MetadataEnricher.isAcceptableMatch(
                         "ፍቅር እስከ መቃብር", "ሐዲስ ዓለማየሁ", "",
                         "ፍቅር እስከ መቃብር", "ሐዲስ ዓለማየሁ", ""));
+    }
+
+    private static void testRound170Task3CrashResilience() {
+        long now = 1_796_000_000_000L;
+        String kfx = "/sdcard/kindle/The_Time_Machine_FOLIO_E27F560AC86A.kfx";
+        String title = "The Time Machine";
+
+        check("isQualifyingNativeCrash accepts REASON_CRASH_NATIVE within 5 min",
+                AzathLibrarySync.isQualifyingNativeCrash(
+                        AzathLibrarySync.REASON_CRASH_NATIVE_CODE, now - 60_000L, now, 0L, kfx, title));
+        check("isQualifyingNativeCrash rejects non-native exit reason",
+                !AzathLibrarySync.isQualifyingNativeCrash(1, now - 60_000L, now, 0L, kfx, title));
+        check("isQualifyingNativeCrash rejects native crash older than 5 min",
+                !AzathLibrarySync.isQualifyingNativeCrash(
+                        AzathLibrarySync.REASON_CRASH_NATIVE_CODE, now - 300_001L, now, 0L, kfx, title));
+        check("isQualifyingNativeCrash rejects already-cleared crash timestamp",
+                !AzathLibrarySync.isQualifyingNativeCrash(
+                        AzathLibrarySync.REASON_CRASH_NATIVE_CODE, now - 60_000L, now, now - 60_000L, kfx, title));
+        check("isQualifyingNativeCrash rejects future crash timestamp",
+                !AzathLibrarySync.isQualifyingNativeCrash(
+                        AzathLibrarySync.REASON_CRASH_NATIVE_CODE, now + 10_000L, now, 0L, kfx, title));
+        check("isQualifyingNativeCrash rejects empty path or title",
+                !AzathLibrarySync.isQualifyingNativeCrash(
+                        AzathLibrarySync.REASON_CRASH_NATIVE_CODE, now - 60_000L, now, 0L, "", title)
+                        && !AzathLibrarySync.isQualifyingNativeCrash(
+                        AzathLibrarySync.REASON_CRASH_NATIVE_CODE, now - 60_000L, now, 0L, kfx, ""));
     }
 }

@@ -228,6 +228,10 @@ public final class FolioMoreView {
         });
 
         com.amazon.kindle.epub.ingest.AzathLibrarySync.reconcileOnLaunchAsync(ctx);
+        LinearLayout crashResumeHost = new LinearLayout(ctx);
+        crashResumeHost.setOrientation(LinearLayout.VERTICAL);
+        populateCrashResumeBanner(ctx, d, crashResumeHost);
+        container.addView(crashResumeHost);
         int[] stats = new int[] { 0, 0, 0, 0 };
         LinearLayout statsRow = new LinearLayout(ctx);
         statsRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1358,6 +1362,49 @@ public final class FolioMoreView {
                 });
             }
         }).start();
+    }
+
+    private static void populateCrashResumeBanner(
+            final Context ctx, final float d, final LinearLayout host) {
+        host.removeAllViews();
+        final com.amazon.kindle.epub.ingest.AzathLibrarySync.CrashResumeInfo info =
+                com.amazon.kindle.epub.ingest.AzathLibrarySync.getPendingCrashResume(ctx);
+        if (info == null) {
+            host.setVisibility(View.GONE);
+            return;
+        }
+        host.setVisibility(View.VISIBLE);
+
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(FolioTheme.bgSurface(ctx));
+        bg.setCornerRadius(dp(d, 10));
+        bg.setStroke(dp(d, 1), FolioTheme.accentBorder(ctx));
+        card.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(d, 12);
+        card.setLayoutParams(lp);
+
+        card.addView(makeKindleRow(ctx, d, FolioIcons.LIBRARY,
+                "Resume " + info.title,
+                "Previous session ended unexpectedly — tap to reopen",
+                false,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        com.amazon.kindle.epub.ingest.AzathLibrarySync.clearPendingCrashResume(ctx);
+                        host.setVisibility(View.GONE);
+                        File f = com.amazon.kindle.epub.ingest.ExternalEpubActivity.resolveExistingKfxFile(
+                                ctx, new File(info.kfxPath));
+                        if (f != null && f.exists()) {
+                            com.amazon.kindle.epub.ingest.ExternalEpubActivity.launchKfxReader(ctx, f);
+                        } else {
+                            Toast.makeText(ctx, "Book file not found", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }));
+        host.addView(card);
     }
 
     private static void populateContinueReadingStrip(

@@ -775,6 +775,7 @@ public class ExternalEpubActivity extends Activity {
             return;
         }
         kfxFile = resolved;
+        AzathLibrarySync.recordLastOpenedBookFromFile(ctx, kfxFile);
         com.amazon.kindle.epub.catalog.FolioTheme.markFloatingCoverActive();
 
         try {
